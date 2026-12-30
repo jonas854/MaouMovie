@@ -1,0 +1,327 @@
+package com.jonas.maomovie
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.jonas.maomovie.source.AnimesFhdSource
+import com.jonas.maomovie.source.PobreflixSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+
+private val MaouPurple = Color(0xFF9D4EDD)
+private val MaouDeepPurple = Color(0xFF7B2CBF)
+
+@Composable
+fun HomeSectionTitle(title: String) {
+    Text(
+        title,
+        color = MaterialTheme.colorScheme.onBackground,
+        fontSize = 23.sp,
+        fontWeight = FontWeight.ExtraBold,
+        modifier = Modifier.padding(start = 16.dp, top = 22.dp, bottom = 10.dp),
+    )
+}
+
+@Composable
+private fun PosterCard(item: AnimesFhdSource.AnimeItem, onOpen: (AnimesFhdSource.AnimeItem) -> Unit) {
+    Column(
+        modifier = Modifier
+            .width(118.dp)
+            .focusRing(RoundedCornerShape(14.dp))
+            .clickable { onOpen(item) }
+            .padding(2.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            CoverImage(
+                item.coverUrl,
+                Modifier.size(118.dp, 172.dp).clip(RoundedCornerShape(14.dp)),
+            )
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            item.title,
+            color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val sub = listOfNotNull(
+            item.year.takeIf { it > 0 }?.toString(),
+            item.audios.firstOrNull(),
+        ).joinToString(" • ")
+        if (sub.isNotBlank()) {
+            Text(sub, color = MaouPurple, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun FeaturedCard(
+    item: AnimesFhdSource.AnimeItem,
+    onOpen: (AnimesFhdSource.AnimeItem) -> Unit,
+    onPlay: (AnimesFhdSource.AnimeItem) -> Unit,
+    playFocusRequester: FocusRequester? = null,
+) {
+    val isTv = LocalIsTelevision.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        CoverImage(item.coverUrl, Modifier.fillMaxWidth().height(300.dp))
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color(0xE6000000)),
+                        startY = 220f,
+                    )
+                ),
+        )
+        Column(modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+            Text(
+                "EM DESTAQUE",
+                color = MaouPurple,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                item.title,
+                color = Color.White,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = { onPlay(item) },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaouDeepPurple),
+                    modifier = if (playFocusRequester != null) {
+                        Modifier.focusRequester(playFocusRequester).focusRing(RoundedCornerShape(8.dp))
+                    } else {
+                        Modifier.focusRing(RoundedCornerShape(8.dp))
+                    },
+                ) {
+                    Text("▶ Assistir")
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    listOfNotNull(item.category, item.year.takeIf { it > 0 }?.toString())
+                        .joinToString(" • "),
+                    color = Color(0xFFCFBFF5),
+                    fontSize = 13.sp,
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                if (isTv) "Pressione OK em Assistir ou abra os detalhes e outras fontes"
+                else "Toque para ver detalhes e outras fontes",
+                color = Color(0xFFD8CCEB),
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .focusRing(RoundedCornerShape(6.dp))
+                    .clickable { onOpen(item) }
+                    .padding(2.dp),
+            )
+        }
+    }
+}
+
+/** Erros de rede viram mensagem amigável (nada de exceção técnica em inglês na tela). */
+private fun friendlyHomeError(e: Exception): String {
+    val m = e.message.orEmpty()
+    val offline = e is IOException ||
+        "Unable to resolve host" in m ||
+        "No address associated" in m ||
+        "Failed to connect" in m
+    return if (offline) {
+        "Sem conexão com a internet. Verifique o Wi-Fi/dados móveis e tente novamente."
+    } else {
+        m.ifBlank { "Não foi possível carregar a Home." }
+    }
+}
+
+@Composable
+fun HomeScreen(
+    onOpenAnime: (AnimesFhdSource.AnimeItem) -> Unit,
+    onPlayAnime: (AnimesFhdSource.AnimeItem) -> Unit = onOpenAnime,
+) {
+    val scope = rememberCoroutineScope()
+    var movies by remember { mutableStateOf<List<AnimesFhdSource.AnimeItem>>(emptyList()) }
+    var series by remember { mutableStateOf<List<AnimesFhdSource.AnimeItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var refreshTick by remember { mutableStateOf(0) }
+
+    fun load() {
+        scope.launch {
+            loading = true
+            error = null
+            try {
+                val (m, s) = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        val dm = async { runCatching { PobreflixSource.recent("movie") }.getOrDefault(emptyList()) }
+                        val ds = async { runCatching { PobreflixSource.recent("series") }.getOrDefault(emptyList()) }
+                        awaitAll(dm, ds)
+                    }
+                }
+                movies = m
+                series = s
+                DebugLog.d("App", "home_load movies=${m.size} series=${s.size}")
+                if (m.isEmpty() && s.isEmpty()) {
+                    error = "Nenhum título respondeu agora. Tente de novo em instantes."
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                DebugLog.w("App", "home_load_failed error=${e.javaClass.simpleName}")
+                error = friendlyHomeError(e)
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(refreshTick) { load() }
+
+    val isTv = LocalIsTelevision.current
+    val firstFocus = remember { FocusRequester() }
+    var initialFocusRequested by remember { mutableStateOf(false) }
+    val featured = movies.firstOrNull()
+    LaunchedEffect(isTv, featured?.effectiveUrl) {
+        if (isTv && featured != null && !initialFocusRequested) {
+            delay(250)
+            runCatching { firstFocus.requestFocus() }
+            initialFocusRequested = true
+            DebugLog.d("Tv", "home_initial_focus requested=true")
+        }
+    }
+
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        item {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "MaouMovie",
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            Text(
+                "Filmes e séries das fontes Pobreflix, StartFlix e TopCine",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            )
+        }
+        if (loading && movies.isEmpty() && series.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(40.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(color = MaouPurple)
+                }
+            }
+        }
+        error?.let { msg ->
+            item {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(msg, color = MaterialTheme.colorScheme.error)
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = { refreshTick++ }) { Text("Tentar de novo") }
+                }
+            }
+        }
+        if (featured != null) {
+            item {
+                Spacer(Modifier.height(10.dp))
+                FeaturedCard(
+                    featured,
+                    onOpenAnime,
+                    onPlayAnime,
+                    playFocusRequester = if (isTv) firstFocus else null,
+                )
+            }
+        }
+        if (movies.isNotEmpty()) {
+            item { HomeSectionTitle("Filmes recentes") }
+            item {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    items(movies) { item -> PosterCard(item, onOpenAnime) }
+                }
+            }
+        }
+        if (series.isNotEmpty()) {
+            item { HomeSectionTitle("Séries recentes") }
+            item {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    items(series) { item -> PosterCard(item, onOpenAnime) }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(28.dp)) }
+    }
+}
