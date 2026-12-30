@@ -13,8 +13,8 @@ android {
         applicationId = "com.jonas.maomovie"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.1.0"
+        versionCode = 4
+        versionName = "1.1.1"
     }
 
     // Assinatura de release via variáveis de ambiente (CI/secrets).

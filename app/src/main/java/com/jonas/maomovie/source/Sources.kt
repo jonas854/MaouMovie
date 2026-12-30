@@ -11,6 +11,22 @@ object Sources {
     const val ALL = "Todas"
 
     fun search(sourceId: String, query: String): List<AnimesFhdSource.AnimeItem> {
+        // Busca vazia não é busca: as fontes retornam [] para query vazia, o
+        // que deixava a aba Buscar em branco. Mostra o catálogo inicial
+        // (recent) da fonte principal no lugar.
+        if (query.isBlank()) {
+            val result = when (sourceId) {
+                StartFlixSource.name -> StartFlixSource.search("").ifEmpty {
+                    PobreflixSource.recent("movie") + PobreflixSource.recent("series")
+                }
+                TopCineSource.name -> TopCineSource.search("").ifEmpty {
+                    PobreflixSource.recent("movie") + PobreflixSource.recent("series")
+                }
+                else -> PobreflixSource.recent("movie") + PobreflixSource.recent("series")
+            }
+            com.jonas.maomovie.DebugLog.d("Source", "search source=$sourceId empty-query results=${result.size}")
+            return result
+        }
         val result = when (sourceId) {
             StartFlixSource.name -> StartFlixSource.search(query)
             TopCineSource.name -> TopCineSource.search(query)

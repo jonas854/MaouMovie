@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.1.1 — 2026-12-30
+
+- **Home**: erros de rede deixaram de ser engolidos em silêncio (agora logam
+  `MaouMovieApp`/`MaouMovieSource` e mostram causa real); espelho `.sbs` do
+  Pobreflix preferido para economizar o redirect, e timeout das fontes
+  aumentado (9 s → 25 s) — a página inicial volta a carregar mesmo com
+  mirror/CDN lento.
+- **Busca vazia**: query em branco agora exibe o catálogo inicial
+  (filmes + séries recentes, 72 itens) em vez de voltar vazia.
+- **StartFlix / SmartFlix**: a allowlist da fonte inclui o painel atual
+  `painel-aso.sbs` (os iframes dos títulos foram migrados para
+  `www.painel-aso.sbs/embed/<id>` e eram descartados, quebrando a página do
+  título — ex.: *Supernatural*); players iframe hospedados (Abyss) viram
+  opção `(web)`, o áudio do `play()` (`dubbed`/`subbed`) entra no rótulo e a
+  busca tem fallback de seletor para o tema WordPress atual.
+- **Fluxo externo de `webpage`**: opções `mediaKind="webpage"` abrem direto
+  no navegador em vez de irem ao ExoPlayer interno (que não reproduz embed
+  JS); arquivos diretos/HLS e Byse/filemoon seguem no player embutido.
+- **Barra inferior no LG**: altura da barra 58dp → 80dp (padrão Material 3)
+  com rótulos `softWrap=false`/`TextAlign.Center` — em aparelhos com
+  `font_scale=1.2` (ex.: LM_Q630) o texto não é mais cortado embaixo.
+- **Identidade visual própria do MaouMovie**: novo ícone do launcher (tira
+  de filme + play, adaptive foreground/monochrome e versão legada,
+  substituindo o grimório reaproveitado do Maou), novo banner Android TV
+  em PNG por densidade (320×180 → 960×540) com fallback vector e
+  `android:banner` também na activity `LEANBACK_LAUNCHER`, e ícone no
+  topo do `README.md` (`docs/assets/maoumovie-icon.png`).
+- **Validado no aparelho real** (LM_Q630 via ADB): Home (36 filmes + 36
+  séries), busca vazia (72 itens), busca *Supernatural* → StartFlix com
+  episódios/painel e abertura do player web, sem crashes nem bloqueios no
+  `adb logcat`.
+
 ## 1.1.0 — 2026-12-30
 
 > **Atenção — nova assinatura de release:** a v1.1.0 é assinada com uma

@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -624,10 +625,13 @@ fun MaouMovieApp() {
 
     fun chooseOption(option: StreamOption, useExternal: Boolean = false) {
         val target = playTarget ?: return
+        // "webpage" (ex.: player iframe do StartFlix/Abyss) não é mídia
+        // direta: abre direto no navegador em vez de mandar ao ExoPlayer.
+        val goExternal = useExternal || option.mediaKind == "webpage"
         DebugLog.i(
             "Player",
             "option_choose source=${option.sourceId} kind=${option.mediaKind} " +
-                "external=$useExternal host=${DebugLog.hostOf(option.url)}",
+                "external=$goExternal host=${DebugLog.hostOf(option.url)}",
         )
         // Preferência por anime + qualidade global.
         prefs.edit()
@@ -638,7 +642,7 @@ fun MaouMovieApp() {
             )
             .apply()
 
-        if (useExternal) {
+        if (goExternal) {
             registerWatching(
                 WatchProgress(
                     source = option.sourceId,
@@ -837,7 +841,11 @@ fun MaouMovieApp() {
                     tonalElevation = 3.dp,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
                 ) {
-                    Row(modifier = Modifier.fillMaxWidth().height(58.dp)) {
+                    // Altura de barra de navegação do Material: tem de caber
+                    // ícone (20sp) + rótulo (11sp) com padding vertical — em
+                    // 58dp o rótulo era cortado embaixo (pior com fontScale
+                    // 1.2 do LG); 80dp dá folga e segue o padrão Material 3.
+                    Row(modifier = Modifier.fillMaxWidth().height(80.dp)) {
                         Tab.entries.forEach { tab ->
                             val tabSelected = selected == tab
                             val tabColor = if (tabSelected) {
@@ -859,17 +867,26 @@ fun MaouMovieApp() {
                                             animeOriginTab = Tab.BUSCAR
                                         }
                                     }
-                                    .padding(vertical = 5.dp),
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
-                                Text(tab.glyph, fontSize = 20.sp, color = tabColor)
+                                Text(
+                                    tab.glyph,
+                                    fontSize = 20.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    color = tabColor,
+                                )
                                 Text(
                                     tab.label,
                                     fontSize = 11.sp,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
                                     color = tabColor,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
@@ -2050,7 +2067,9 @@ fun SearchScreen(
         sourceNotices = emptyList()
         val effectiveSource = sourceOverride ?: selectedSource
         // Populares (query vazia) vêm da fonte principal; com texto, todas as selecionadas
-        // em paralelo, 9s por fonte — uma fora do ar vira aviso, não derruba a busca.
+        // em paralelo, 25s por fonte — uma fora do ar vira aviso, não derruba a busca.
+        // (9s era curto demais para mirror/CDN lento: a Home e a busca vazia
+        // voltavam vazias por timeout silencioso.)
         val targets = if (q.isBlank()) {
             listOf(PobreflixSource.name)
         } else if (effectiveSource == Sources.ALL || effectiveSource == "Dublados") {
@@ -2061,7 +2080,7 @@ fun SearchScreen(
         scope.launch {
             val jobs = targets.map { src ->
                 async(Dispatchers.IO) {
-                    val found = withTimeoutOrNull(9_000) {
+                    val found = withTimeoutOrNull(25_000) {
                         runCatching { Sources.search(src, q) }
                     }
                     val result: Result<List<AnimesFhdSource.AnimeItem>> = when {
@@ -2076,7 +2095,10 @@ fun SearchScreen(
             val combined = mutableListOf<AnimesFhdSource.AnimeItem>()
             settled.forEach { (src, result) ->
                 result.onSuccess { combined += it }
-                    .onFailure { notices += "$src: ${it.message ?: "falhou"}" }
+                    .onFailure { e ->
+                        DebugLog.w("Source", "search_failed source=$src error=${e.javaClass.simpleName} msg=${e.message?.take(120)}")
+                        notices += "$src: ${e.message ?: "falhou"}"
+                    }
             }
             val filtered = if (effectiveSource == "Dublados") {
                 combined.filter { item ->

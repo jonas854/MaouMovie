@@ -43,7 +43,10 @@ object UrlPolicy {
         "redeflixapi.autos",
         "redeflixapi.click",
     )
-    val STARTFLIX_HOSTS = setOf("startflix.biz")
+    // Site WordPress + painel de vídeo que os iframes atuais apontam
+    // (visto em https://www.painel-aso.sbs/embed/<id> ao abrir um título).
+    // Apenas o painel/embed entra na allowlist da fonte — nada de cleartext.
+    val STARTFLIX_HOSTS = setOf("startflix.biz", "painel-aso.sbs")
     val TOPCINE_HOSTS = setOf("topcine3.site")
 
     fun hostsForSource(sourceId: String): Set<String>? = when (sourceId) {

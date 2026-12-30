@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/maoumovie-icon.png" alt="MaouMovie" width="120" height="120"></p>
+
 # MaouMovie
 
 App Android para acompanhar e reproduzir **filmes e séries** em um player

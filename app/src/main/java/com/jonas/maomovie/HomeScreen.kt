@@ -213,8 +213,20 @@ fun HomeScreen(
             try {
                 val (m, s) = withContext(Dispatchers.IO) {
                     coroutineScope {
-                        val dm = async { runCatching { PobreflixSource.recent("movie") }.getOrDefault(emptyList()) }
-                        val ds = async { runCatching { PobreflixSource.recent("series") }.getOrDefault(emptyList()) }
+                        // Loga a causa real (rede/URL block) em vez de engolir em
+                        // silêncio: Home vazia sem nenhum erro no logcat.
+                        val dm = async {
+                            runCatching { PobreflixSource.recent("movie") }
+                                .onFailure { e ->
+                                    DebugLog.w("App", "home_movies_failed error=${e.javaClass.simpleName} msg=${e.message?.take(160)}")
+                                }.getOrDefault(emptyList())
+                        }
+                        val ds = async {
+                            runCatching { PobreflixSource.recent("series") }
+                                .onFailure { e ->
+                                    DebugLog.w("App", "home_series_failed error=${e.javaClass.simpleName} msg=${e.message?.take(160)}")
+                                }.getOrDefault(emptyList())
+                        }
                         awaitAll(dm, ds)
                     }
                 }

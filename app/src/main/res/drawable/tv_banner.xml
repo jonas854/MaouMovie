@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Fallback vector banner (320x180dp) for densities without a PNG raster.
+     The density PNGs in drawable-mdpi..xxhdpi are what TV launchers prefer;
+     this vector keeps the card non-blank everywhere else. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="320dp"
     android:height="180dp"
@@ -9,48 +12,35 @@
         android:pathData="M0,0h320v180h-320z" />
     <path
         android:fillColor="#9D4EDD"
-        android:fillAlpha="0.16"
-        android:pathData="M160,24 C214,24 252,54 252,96 C252,138 214,160 160,160 C106,160 68,138 68,96 C68,54 106,24 160,24 Z" />
-    <group
-        android:translateX="102"
-        android:translateY="29"
-        android:scaleX="1.07"
-        android:scaleY="1.07">
-        <path
-            android:fillColor="#5A189A"
-            android:pathData="M50.5,73 L57.5,73 L57.5,87 L54,83 L50.5,87 Z" />
-        <path
-            android:fillColor="#000000"
-            android:pathData="M21,40 C21,37 24,35 28,35 L48,37 C51,37.3 53,39 54,41 C55,39 57,37.3 60,37 L80,35 C84,35 87,37 87,40 L87,74 C87,76.5 85,78 82,78 L58,76 C56,75.8 55,77 54,78.5 C53,77 52,75.8 50,76 L26,78 C23,78 21,76.5 21,74 Z" />
-        <path
-            android:fillColor="#00000000"
-            android:strokeColor="#C77DFF"
-            android:strokeWidth="1.5"
-            android:strokeLineJoin="round"
-            android:pathData="M22,40 C22,38 24.5,36 28,36 L48,38 C51,38.3 53,40 54,42 C55,40 57,38.3 60,38 L80,36 C83.5,36 86,38 86,40 L86,73.5 C86,75.5 84.5,77 82,77 L58,75 C56,74.8 55,76 54,77.2 C53,76 52,74.8 50,75 L26,77 C23.5,77 22,75.5 22,73.5 Z" />
-        <path
-            android:fillColor="#CDB4F0"
-            android:pathData="M25,70 C34,67 45,67 54,71.5 L54,74.5 C45,70 34,70 25,73 Z" />
-        <path
-            android:fillColor="#CDB4F0"
-            android:pathData="M83,70 C74,67 63,67 54,71.5 L54,74.5 C63,70 74,70 83,73 Z" />
-        <path
-            android:fillColor="#F5EEFF"
-            android:pathData="M25,38 C34,35 45,35.5 54,41 L54,72 C45,66.5 34,66.5 25,70 Z" />
-        <path
-            android:fillColor="#EAE0FA"
-            android:pathData="M83,38 C74,35 63,35.5 54,41 L54,72 C63,66.5 74,66.5 83,70 Z" />
-        <path
-            android:fillColor="#00000000"
-            android:strokeColor="#9D4EDD"
-            android:strokeAlpha="0.55"
-            android:strokeWidth="1.4"
-            android:pathData="M54,41 L54,72" />
-        <path
-            android:fillColor="#9D4EDD"
-            android:pathData="M54,39.5 C62.6,39.5 69.5,46.4 69.5,55 C69.5,63.6 62.6,70.5 54,70.5 C45.4,70.5 38.5,63.6 38.5,55 C38.5,46.4 45.4,39.5 54,39.5 Z" />
-        <path
-            android:fillColor="#FFFFFF"
-            android:pathData="M49.5,47.5 L62,55 L49.5,62.5 Z" />
-    </group>
+        android:fillAlpha="0.18"
+        android:pathData="M160,32 C202,32 220,58 220,90 C220,122 202,148 160,148 C118,148 100,122 100,90 C100,58 118,32 160,32 Z" />
+    <!-- film strip -->
+    <path
+        android:fillColor="#10041F"
+        android:pathData="M70,62 L250,62 C253,62 255,64 255,67 L255,113 C255,116 253,118 250,118 L70,118 C67,118 65,116 65,113 L65,67 C65,64 67,62 70,62 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#C77DFF"
+        android:strokeWidth="2"
+        android:pathData="M70,62 L250,62 C253,62 255,64 255,67 L255,113 C255,116 253,118 250,118 L70,118 C67,118 65,116 65,113 L65,67 C65,64 67,62 70,62 Z" />
+    <!-- sprocket holes -->
+    <path
+        android:fillColor="#E0AAFF"
+        android:pathData="M72,66 L92,66 C93,66 94,66.8 94,67.8 L94,71 C94,72 93,72.8 92,72.8 L72,72.8 C71,72.8 70,72 70,71 L70,67.8 C70,66.8 71,66 72,66 Z" />
+    <path
+        android:fillColor="#E0AAFF"
+        android:pathData="M72,107.2 L92,107.2 C93,107.2 94,108 94,109 L94,112.2 C94,113.2 93,114 92,114 L72,114 C71,114 70,113.2 70,112.2 L70,109 C70,108 71,107.2 72,107.2 Z" />
+    <path
+        android:fillColor="#9D4EDD"
+        android:pathData="M228,66 L248,66 C249,66 250,66.8 250,67.8 L250,71 C250,72 249,72.8 248,72.8 L228,72.8 C227,72.8 226,72 226,71 L226,67.8 C226,66.8 227,66 228,66 Z" />
+    <path
+        android:fillColor="#9D4EDD"
+        android:pathData="M228,107.2 L248,107.2 C249,107.2 250,108 250,109 L250,112.2 C250,113.2 249,114 248,114 L228,114 C227,114 226,113.2 226,112.2 L226,109 C226,108 227,107.2 228,107.2 Z" />
+    <!-- play badge -->
+    <path
+        android:fillColor="#7B2CBF"
+        android:pathData="M160,70 C173,70 183,79 183,90 C183,101 173,110 160,110 C147,110 137,101 137,90 C137,79 147,70 160,70 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M153,81 L169,90 L153,99 Z" />
 </vector>

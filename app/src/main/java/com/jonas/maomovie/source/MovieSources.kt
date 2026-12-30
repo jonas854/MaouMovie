@@ -254,11 +254,17 @@ internal object PanelPlayers {
                 val rec = runCatching { JSONObject(m.groupValues[1]) }.getOrNull() ?: continue
                 val src = rec.optString("source").trim()
                 if (src.isEmpty()) continue
+                val audioType = rec.optString("audio_type").trim()
+                val audioSuffix = when (audioType.lowercase()) {
+                    "dubbed" -> " • Dublado"
+                    "subbed", "legendado" -> " • Legendado"
+                    else -> ""
+                }
                 inline += PanelPlayer(
                     url = src,
                     type = rec.optString("type").ifBlank { rec.optString("player") }.trim(),
                     subtitles = rec.optString("subtitles").trim(),
-                    label = rec.optString("title").trim(),
+                    label = rec.optString("title").trim() + audioSuffix,
                 )
             }
         }
@@ -269,6 +275,11 @@ internal object PanelPlayers {
             if (src.isBlank()) null else PanelPlayer(url = src, type = "iframe")
         }
     }
+
+    fun safeSubtitleOf(player: PanelPlayer): String? =
+        player.subtitles.trim().takeIf {
+            it.isNotBlank() && UrlPolicy.isAllowedHttps(it, resolveDns = false)
+        }
 
     fun audioOf(player: PanelPlayer, listAudio: String = ""): String {
         val label = player.label.lowercase()
@@ -286,13 +297,16 @@ internal object PanelPlayers {
      */
     fun resolve(players: List<PanelPlayer>, sourceId: String, referer: String): List<StreamOption> {
         val out = mutableListOf<StreamOption>()
+        // Players hospedados (ex.: Abyss) precisam de WebView/JS: não dá para
+        // extrair o arquivo direto por HTTP aqui, então são entregues como
+        // "webpage" para abrir no navegador — painel de vídeo visível, sem
+        // fingir que é um arquivo de mídia.
+        val iframePlayers = mutableListOf<PanelPlayer>()
         val unsupported = linkedSetOf<String>()
         players.forEachIndexed { i, p ->
             val label = p.label.ifBlank { "Player ${i + 1}" }
             val audio = audioOf(p)
-            val safeSubtitle = p.subtitles.trim().takeIf {
-                it.isNotBlank() && UrlPolicy.isAllowedHttps(it, resolveDns = false)
-            }
+            val safeSubtitle = safeSubtitleOf(p)
             try {
                 val type = p.type.lowercase()
                 val host = runCatching { URL(p.url).host.lowercase() }.getOrDefault("")
@@ -329,12 +343,30 @@ internal object PanelPlayers {
                             )
                         }
                     }
+                    type == "iframe" || host.contains("abyss") -> iframePlayers += p
                     else -> unsupported += host.ifBlank { "player" }
                 }
             } catch (e: Exception) {
                 if (e is InterruptedException) throw e
                 // Player individual falhou: tenta o próximo, como no Go.
             }
+        }
+        iframePlayers.forEachIndexed { i, p ->
+            val url = runCatching {
+                UrlPolicy.requireAllowedHttps(p.url, resolveDns = false).toString()
+            }.getOrNull() ?: return@forEachIndexed
+            val audio = audioOf(p)
+            out += StreamOption(
+                sourceId = sourceId,
+                sourceLabel = (p.label.ifBlank { "Player ${i + 1}" } + " (web)"),
+                mediaKind = "webpage",
+                url = url,
+                referer = referer,
+                userAgent = MovieHttp.userAgent,
+                audioLang = MovieHttp.audioLang(audio),
+                subtitleUrl = safeSubtitleOf(p),
+                isHls = false,
+            )
         }
         if (out.isEmpty()) {
             val hosts = unsupported.joinToString(", ").ifBlank { "desconhecidos" }
@@ -432,8 +464,10 @@ object PobreflixSource {
     const val name = "Pobreflix"
     const val base = "https://pobreflixtvfree.cc"
 
-    // Espelhos conhecidos do catálogo (o domínio legado redireciona p/ cá).
-    private val mirrors = listOf(base, "https://pobreflixtvfree.sbs")
+    // Espelhos conhecidos do catálogo. O tema atual vive no .sbs (a .cc
+    // redireciona para lá): prefira o .sbs primeiro para economizar um salto
+    // de redirect — com rede lenta, esse salto estourava o timeout da Home.
+    private val mirrors = listOf("https://pobreflixtvfree.sbs", base)
 
     /** Busca do tema atual: GET /api/busca?q= (JSON). */
     fun search(query: String): List<AnimesFhdSource.AnimeItem> {
@@ -950,7 +984,15 @@ object StartFlixSource {
         )
         val out = mutableListOf<AnimesFhdSource.AnimeItem>()
         val seen = mutableSetOf<String>()
-        for (item in doc.select("div.result-item article")) {
+        // Tema atual: o seletor antigo "div.result-item article" pode voltar
+        // vazio se o tema mudar; cai para qualquer article com link de
+        // título de filme/série (o filtro por /filmes//series/ logo abaixo
+        // continua valendo).
+        var items: List<org.jsoup.nodes.Element> = doc.select("div.result-item article")
+        if (items.isEmpty()) items = doc.select("article").filter {
+            it.selectFirst(".details .title a, a[href*=\"/series/\"], a[href*=\"/filmes/\"]") != null
+        }
+        for (item in items) {
             val link = item.selectFirst(".details .title a") ?: continue
             val href = link.absUrl("href")
             val title = link.text().trim()
