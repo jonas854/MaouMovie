@@ -1076,7 +1076,8 @@ object StartFlixSource {
             val link = item.selectFirst(".details .title a") ?: continue
             val href = link.absUrl("href")
             val title = link.text().trim()
-            if (href.isBlank() || title.isBlank() || !seen.add(href)) continue
+            if (href.isBlank() || title.isBlank() || !matchesQuery(title, q)) continue
+            if (!seen.add(href)) continue
             val path = runCatching { URL(href).path }.getOrDefault("")
             val category = when {
                 path.startsWith("/filmes/") -> "Filme"
@@ -1097,6 +1098,9 @@ object StartFlixSource {
                 sourceId = name,
                 animeUrl = href,
             )
+        }
+        if (out.isEmpty()) {
+            DebugLog.d("Source", "startflix_search q='$q' raw=${items.size} relevant=0")
         }
         return out
     }
@@ -1242,16 +1246,15 @@ object StartFlixSource {
         if (wanted.isEmpty()) {
             throw AnimesFhdSource.SourceException("StartFlix: título vazio para busca.")
         }
-        val results = search(title).let { list ->
-            list.filter { (it.category == "Série") == isSeries }.ifEmpty { list }
-        }
+        val results = search(title).filter { (it.category == "Série") == isSeries }
+        // Só aceita título equivalente: escolher o primeiro resultado da busca
+        // do WordPress (que faz matching por conteúdo e devolve títulos
+        // vizinhos quando o termo não existe) fazia o Pobreflix tocar outro
+        // filme — ex.: "A Era do Gelo 2" caía em "O Degelo".
         val picked = results.firstOrNull { normalizeTitle(it.title) == wanted }
-            ?: results.firstOrNull {
-                val n = normalizeTitle(it.title)
-                n.contains(wanted) || wanted.contains(n)
-            }
-            ?: results.firstOrNull()
-            ?: throw AnimesFhdSource.SourceException("StartFlix: título não encontrado no catálogo.")
+            ?: throw AnimesFhdSource.SourceException(
+                "StartFlix: título \"$title\" não encontrado no catálogo."
+            )
 
         val panelEpisodeUrl: String
         if (!isSeries) {
@@ -1278,6 +1281,25 @@ object StartFlixSource {
                 ?: throw AnimesFhdSource.SourceException("StartFlix: episódio não encontrado no painel.")
         }
         return streamOptions(panelEpisodeUrl).map { it.copy(sourceId = sourceId) }
+    }
+
+    private val stopWords = setOf(
+        "a", "o", "as", "os", "um", "uma", "uns", "umas",
+        "de", "da", "do", "das", "dos", "e", "em", "no", "na", "nos", "nas",
+        "ao", "aos", "para", "por", "com", "sem",
+        "the", "of", "and", "in", "on", "to",
+    )
+
+    private fun matchesQuery(title: String, query: String): Boolean {
+        val queryTokens = normalizeTitle(query).split(' ').filter { it.isNotEmpty() }
+        if (queryTokens.isEmpty()) return true
+        val meaningful = queryTokens.filter { it !in stopWords }.ifEmpty { queryTokens }
+        val titleTokens = normalizeTitle(title).split(' ').filter { it.isNotEmpty() }
+        return meaningful.all { q ->
+            titleTokens.any { t ->
+                t == q || (q.length >= 4 && t.length >= 4 && (t.startsWith(q) || q.startsWith(t)))
+            }
+        }
     }
 
     private fun normalizeTitle(raw: String): String {

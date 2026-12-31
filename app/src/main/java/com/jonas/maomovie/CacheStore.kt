@@ -68,6 +68,11 @@ object CacheStore {
     private fun coverFile(context: Context, url: String) =
         File(directory(context), "cover-${key(url)}.bin")
 
+    // v2: invalida opções resolvidas pelo fallback antigo do StartFlix, que
+    // podia associar o stream de outro título (ex.: "A Era do Gelo 2" →
+    // "O Degelo") e ficava em cache por 24 h mesmo após a correção.
+    private const val STREAM_CACHE_KEY_VERSION = 2
+
     private fun streamFile(
         context: Context,
         source: String,
@@ -76,7 +81,7 @@ object CacheStore {
         versionKey: String,
     ) = File(
         directory(context),
-        "streams-${key("$source|$animeUrl|$episodeUrl|$versionKey")}.json",
+        "streams-${key("v$STREAM_CACHE_KEY_VERSION|$source|$animeUrl|$episodeUrl|$versionKey")}.json",
     )
 
     @Synchronized

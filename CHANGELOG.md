@@ -39,6 +39,13 @@
   mesmo título (filme ou série/temporada/episódio) no painel do StartFlix e
   resolve os players de lá; o fallback é tentado antes dos espelhos mortos do
   RedeFlix, mantendo `webpage` apenas se nada direto responder.
+- **Títulos errados no fallback/busca**: o fallback Pobreflix → StartFlix só
+  aceita título normalizado equivalente e do mesmo tipo (filme/série), em vez
+  de usar o primeiro resultado da busca do WordPress — *A Era do Gelo 2* não
+  cai mais em *O Degelo*. A busca do StartFlix também descarta resultados sem
+  relação com o título pesquisado (ex.: *A Força da Graça* não lista títulos
+  aleatórios), e a chave do cache de streams foi versionada para invalidar
+  opções erradas já salvas.
 - **Validado no aparelho real** (LM_Q630 via ADB): Home (36 filmes + 36
   séries), busca vazia (72 itens), busca *Supernatural* → StartFlix com
   episódios/painel e abertura do player web, sem crashes nem bloqueios no
