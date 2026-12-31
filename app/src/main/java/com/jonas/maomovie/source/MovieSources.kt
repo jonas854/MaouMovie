@@ -976,9 +976,21 @@ object PobreflixSource {
                     "$base/",
                     allowedHosts = allowedHosts,
                 )
-                val ticket = redeflixTicketRe.find(body)?.groupValues?.get(1)
+                // O player novo (React) embute os dados em <script id="rf-data">;
+                // o formato legado expunha variáveis globais (playbackResolveTicket).
+                val rfProps = runCatching {
+                    val m = Regex(
+                        """<script[^>]*id=["']rf-data["'][^>]*>(.*?)</script>""",
+                        RegexOption.DOT_MATCHES_ALL,
+                    ).find(body) ?: return@runCatching null
+                    JSONObject(m.groupValues[1]).optJSONObject("props")
+                }.getOrNull()
+                val ticket = rfProps?.optString("ticket")?.takeIf { it.isNotBlank() }
+                    ?: redeflixTicketRe.find(body)?.groupValues?.get(1)
                 val pageHost = URL(pageUrl).host
-                val resolveUrl = redeflixResolveRe.find(body)?.groupValues?.get(1)?.let { u ->
+                val rawResolveUrl = rfProps?.optString("resolve")?.takeIf { it.isNotBlank() }
+                    ?: redeflixResolveRe.find(body)?.groupValues?.get(1)
+                val resolveUrl = rawResolveUrl?.let { u ->
                     val parsed = runCatching { URL(u) }.getOrNull()
                     if (parsed != null && parsed.host.equals(pageHost, ignoreCase = true)) u else "$origin/playback-resolve.php"
                 } ?: "$origin/playback-resolve.php"
@@ -1005,8 +1017,11 @@ object PobreflixSource {
                             }
                         }
                         if (resolved.isBlank()) {
+                            val fastFromRf = rfProps?.optJSONObject("fast")?.optString(server).orEmpty()
                             val fastJson = redeflixFastRe.find(body)?.groupValues?.get(1)
-                            val fast = fastJson?.let { runCatching { JSONObject(it).optString(server) }.getOrDefault("") }.orEmpty()
+                            val fast = fastFromRf.ifBlank {
+                                fastJson?.let { runCatching { JSONObject(it).optString(server) }.getOrDefault("") }.orEmpty()
+                            }
                             if (fast.isNotBlank()) {
                                 resolved = postPlayerJson(
                                     "$finalOrigin/playerkys/source.php", finalOrigin,

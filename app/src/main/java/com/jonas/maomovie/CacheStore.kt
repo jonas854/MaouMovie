@@ -71,7 +71,9 @@ object CacheStore {
     // v2: invalida opções resolvidas pelo fallback antigo do StartFlix, que
     // podia associar o stream de outro título (ex.: "A Era do Gelo 2" →
     // "O Degelo") e ficava em cache por 24 h mesmo após a correção.
-    private const val STREAM_CACHE_KEY_VERSION = 2
+    // v3: invalida "webpage" em cache gerado quando o parser do player
+    // RedeFlix não entendia o formato React (rf-data) e não resolvia o MP4.
+    private const val STREAM_CACHE_KEY_VERSION = 3
 
     private fun streamFile(
         context: Context,

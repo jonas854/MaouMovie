@@ -582,7 +582,7 @@ fun MaouMovieApp() {
                     Sources.streamOptions(target.sourceId, target.episodeId, target.episodeUrl)
                 }
                 if (seq != playRequestSeq) return@launch
-                if (opts.isNotEmpty()) {
+                if (opts.any { it.mediaKind != "webpage" }) {
                     withContext(Dispatchers.IO) {
                         CacheStore.saveStreams(
                             context,

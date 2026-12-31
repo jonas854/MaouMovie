@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.2 — 2026-12-31
+
+- **Pobreflix / RedeFlix (rf-data)**: o player atual passou a embutir os
+  dados em `<script id="rf-data">` (React); o parser agora lê `ticket`,
+  `resolve` e `fast` desse JSON, mantendo o formato legado como fallback.
+  Assim títulos como *O Poder da Graça* voltam a resolver o MP4 direto no
+  espelho `redeflixapi.autos` em vez de cair em `webpage`.
+- **Cache de streams v3**: a versão da chave foi incrementada para invalidar
+  opções `webpage` antigas salvas por 24 h, e resultados exclusivamente
+  `webpage` deixaram de ser gravados no cache.
+- **Validado no aparelho real** (SM-A256E via ADB): *O Poder da Graça*
+  resolveu `Player Dublado • file • Pobreflix` em
+  `cdn.trserieslinha2.lat` e reproduziu no ExoPlayer interno com áudio,
+  vídeo e progresso (`0:49 / 1:41:38`).
+
 ## 1.1.1 — 2026-12-31
 
 - **Home**: erros de rede deixaram de ser engolidos em silêncio (agora logam
