@@ -1,6 +1,7 @@
 package com.jonas.maomovie
 
 import android.content.Context
+import com.jonas.maomovie.source.AbyssResolver
 import com.jonas.maomovie.source.AnimesFhdSource
 import com.jonas.maomovie.source.StreamOption
 import org.json.JSONArray
@@ -196,7 +197,10 @@ object CacheStore {
         return runCatching {
             val root = JSONObject(file.readText())
             val options = root.getJSONArray("options").toStreamOptions()
-                .filter { UrlPolicy.isAllowedHttps(it.url, resolveDns = false) }
+                .filter {
+                    UrlPolicy.isAllowedHttps(it.url, resolveDns = false) ||
+                        AbyssResolver.isValidOptionUrl(it.url)
+                }
             file.setLastModified(System.currentTimeMillis())
             StreamCache(options, root.optLong("savedAtEpochMs"))
         }.getOrNull()

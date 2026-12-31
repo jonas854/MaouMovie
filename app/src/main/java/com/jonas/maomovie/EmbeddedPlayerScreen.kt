@@ -108,13 +108,17 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player as Media3Player
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import com.jonas.maomovie.source.AbyssResolver
 import com.jonas.maomovie.source.AnimesFhdSource
+import com.jonas.maomovie.source.SchemeRoutingDataSourceFactory
 import com.jonas.maomovie.source.StreamOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -456,10 +460,15 @@ fun EmbeddedPlayerScreen(
         currentPosMs = playback.target.basePositionMs.coerceAtLeast(0L)
         durationMs = 0L
 
+        val isAbyss = playback.option.url.startsWith("abyss://")
         // Valida a URL de mídia (e do redirecionamento inicial) fora da thread principal.
         val safeMediaUrl = withContext(Dispatchers.IO) {
             runCatching {
-                UrlPolicy.requireAllowedHttps(playback.option.url, resolveDns = true).toString()
+                if (isAbyss) {
+                    if (AbyssResolver.isValidOptionUrl(playback.option.url)) playback.option.url else null
+                } else {
+                    UrlPolicy.requireAllowedHttps(playback.option.url, resolveDns = true).toString()
+                }
             }.getOrNull()
         }
         if (safeMediaUrl == null) {
@@ -475,7 +484,7 @@ fun EmbeddedPlayerScreen(
         playback.option.origin.takeIf { it.isNotBlank() }?.let { headers["Origin"] = it }
         headers["Accept"] = "*/*"
 
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(false)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
@@ -485,9 +494,15 @@ fun EmbeddedPlayerScreen(
                 },
             )
             .setDefaultRequestProperties(headers)
+        val dataSourceFactory: DataSource.Factory = if (isAbyss) {
+            SchemeRoutingDataSourceFactory(httpDataSourceFactory)
+        } else {
+            httpDataSourceFactory
+        }
 
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
         val mimeType = when {
+            isAbyss -> MimeTypes.VIDEO_MP4
             playback.option.isHls ||
                 safeMediaUrl.contains(".m3u8", ignoreCase = true) ||
                 playback.option.mediaKind.equals("HLS", ignoreCase = true) -> MimeTypes.APPLICATION_M3U8
@@ -540,7 +555,12 @@ fun EmbeddedPlayerScreen(
             DebugLog.w("Player", "subtitle_blocked host=${DebugLog.hostOf(subtitleRaw)}")
         }
 
-        val mediaSource = mediaSourceFactory.createMediaSource(mediaItemBuilder.build())
+        val mediaItem = mediaItemBuilder.build()
+        val mediaSource = if (isAbyss) {
+            ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(mediaItem)
+        } else {
+            mediaSourceFactory.createMediaSource(mediaItem)
+        }
         val startPos = playback.target.basePositionMs.coerceAtLeast(0L)
         DebugLog.i(
             "Player",

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.1 — 2026-12-30
+## 1.1.1 — 2026-12-31
 
 - **Home**: erros de rede deixaram de ser engolidos em silêncio (agora logam
   `MaouMovieApp`/`MaouMovieSource` e mostram causa real); espelho `.sbs` do
@@ -12,9 +12,10 @@
 - **StartFlix / SmartFlix**: a allowlist da fonte inclui o painel atual
   `painel-aso.sbs` (os iframes dos títulos foram migrados para
   `www.painel-aso.sbs/embed/<id>` e eram descartados, quebrando a página do
-  título — ex.: *Supernatural*); players iframe hospedados (Abyss) viram
-  opção `(web)`, o áudio do `play()` (`dubbed`/`subbed`) entra no rótulo e a
-  busca tem fallback de seletor para o tema WordPress atual.
+  título — ex.: *Supernatural*); players iframe hospedados (Abyss) passam a
+  ser resolvidos como mídia direta (ver abaixo), o áudio do `play()`
+  (`dubbed`/`subbed`) entra no rótulo e a busca tem fallback de seletor para
+  o tema WordPress atual.
 - **Fluxo externo de `webpage`**: opções `mediaKind="webpage"` abrem direto
   no navegador em vez de irem ao ExoPlayer interno (que não reproduz embed
   JS); arquivos diretos/HLS e Byse/filemoon seguem no player embutido.
@@ -27,10 +28,24 @@
   em PNG por densidade (320×180 → 960×540) com fallback vector e
   `android:banner` também na activity `LEANBACK_LAUNCHER`, e ícone no
   topo do `README.md` (`docs/assets/maoumovie-icon.png`).
+- **Abyss / player embutido**: novo `AbyssSource.kt` resolve os players
+  Abyss (`abyss`/`playembedapi`/`hydrax`), descriptografa cabeçalho e chunks
+  do MP4 e entrega o stream direto ao ExoPlayer via esquema interno
+  `abyss://` (`AbyssDataSource`), com suporte a range/seek e cache de partes.
+  `PanelPlayers.resolve` só usa `webpage` como último recurso quando não há
+  mídia direta; `CacheStore` preserva opções `abyss://` e o
+  `EmbeddedPlayerScreen` abre esses streams como MP4 progressivo interno.
+- **Pobreflix**: quando o player legado RedeFlixApi falha, a fonte busca o
+  mesmo título (filme ou série/temporada/episódio) no painel do StartFlix e
+  resolve os players de lá; o fallback é tentado antes dos espelhos mortos do
+  RedeFlix, mantendo `webpage` apenas se nada direto responder.
 - **Validado no aparelho real** (LM_Q630 via ADB): Home (36 filmes + 36
   séries), busca vazia (72 itens), busca *Supernatural* → StartFlix com
   episódios/painel e abertura do player web, sem crashes nem bloqueios no
-  `adb logcat`.
+  `adb logcat`. Também validados Pobreflix (*Ajuste de Contas (2026)* e
+  *Lucky Strike (2026)*) e StartFlix (*Lucky Strike (2026)*) com opções
+  diretas `file` e reprodução interna com áudio, progresso e retomada por
+  seek.
 
 ## 1.1.0 — 2026-12-30
 

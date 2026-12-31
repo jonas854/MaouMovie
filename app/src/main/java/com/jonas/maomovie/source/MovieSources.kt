@@ -11,6 +11,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.Normalizer
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -291,16 +292,12 @@ internal object PanelPlayers {
     }
 
     /**
-     * Resolve os players de um painel: arquivo direto (probe) ou Byse/filemoon.
-     * Hosts sem resolver fiel ao Go (Abyss/UPNS/VidSrc...) são pulados e
-     * nomeados no erro, em vez de entregar página de embed ao player.
+     * Resolve os players de um painel: arquivo direto (probe), Byse/filemoon
+     * ou Abyss (MP4 chunked servido pelo DataSource interno). Só entrega
+     * "webpage" como último recurso, quando nenhum player gerou mídia direta.
      */
     fun resolve(players: List<PanelPlayer>, sourceId: String, referer: String): List<StreamOption> {
         val out = mutableListOf<StreamOption>()
-        // Players hospedados (ex.: Abyss) precisam de WebView/JS: não dá para
-        // extrair o arquivo direto por HTTP aqui, então são entregues como
-        // "webpage" para abrir no navegador — painel de vídeo visível, sem
-        // fingir que é um arquivo de mídia.
         val iframePlayers = mutableListOf<PanelPlayer>()
         val unsupported = linkedSetOf<String>()
         players.forEachIndexed { i, p ->
@@ -343,7 +340,25 @@ internal object PanelPlayers {
                             )
                         }
                     }
-                    type == "iframe" || host.contains("abyss") -> iframePlayers += p
+                    host.contains("abyss") || host.contains("playembedapi") ||
+                        host.contains("hydrax") -> {
+                        out += AbyssResolver.resolve(p.url, referer).map { s ->
+                            StreamOption(
+                                sourceId = sourceId,
+                                sourceLabel = label,
+                                mediaKind = "file",
+                                url = s.url,
+                                referer = referer,
+                                userAgent = MovieHttp.userAgent,
+                                audioLang = MovieHttp.audioLang(audio),
+                                subtitleUrl = safeSubtitle,
+                                height = s.height,
+                                sizeBytes = s.size.takeIf { it > 0 },
+                                isHls = false,
+                            )
+                        }
+                    }
+                    type == "iframe" -> iframePlayers += p
                     else -> unsupported += host.ifBlank { "player" }
                 }
             } catch (e: Exception) {
@@ -351,22 +366,26 @@ internal object PanelPlayers {
                 // Player individual falhou: tenta o próximo, como no Go.
             }
         }
-        iframePlayers.forEachIndexed { i, p ->
-            val url = runCatching {
-                UrlPolicy.requireAllowedHttps(p.url, resolveDns = false).toString()
-            }.getOrNull() ?: return@forEachIndexed
-            val audio = audioOf(p)
-            out += StreamOption(
-                sourceId = sourceId,
-                sourceLabel = (p.label.ifBlank { "Player ${i + 1}" } + " (web)"),
-                mediaKind = "webpage",
-                url = url,
-                referer = referer,
-                userAgent = MovieHttp.userAgent,
-                audioLang = MovieHttp.audioLang(audio),
-                subtitleUrl = safeSubtitleOf(p),
-                isHls = false,
-            )
+        // Página de embed só vira opção "webpage" se nenhuma mídia direta
+        // respondeu; com stream direto disponível, o navegador é desnecessário.
+        if (out.isEmpty()) {
+            iframePlayers.forEachIndexed { i, p ->
+                val url = runCatching {
+                    UrlPolicy.requireAllowedHttps(p.url, resolveDns = false).toString()
+                }.getOrNull() ?: return@forEachIndexed
+                val audio = audioOf(p)
+                out += StreamOption(
+                    sourceId = sourceId,
+                    sourceLabel = (p.label.ifBlank { "Player ${i + 1}" } + " (web)"),
+                    mediaKind = "webpage",
+                    url = url,
+                    referer = referer,
+                    userAgent = MovieHttp.userAgent,
+                    audioLang = MovieHttp.audioLang(audio),
+                    subtitleUrl = safeSubtitleOf(p),
+                    isHls = false,
+                )
+            }
         }
         if (out.isEmpty()) {
             val hosts = unsupported.joinToString(", ").ifBlank { "desconhecidos" }
@@ -634,8 +653,11 @@ object PobreflixSource {
         val path = runCatching { URL(pageUrl).path }.getOrDefault(pageUrl)
 
         if (embeddedMovie != null) {
+            // Mantém a URL da página: streamOptions lê os servidores embutidos
+            // e, se o player atual estiver morto, ainda consegue usar o título
+            // para a fonte alternativa.
             return emptyList<AnimesFhdSource.Version>() to listOf(
-                playerEpisode(pageUrl, anime.title, playerSrc)
+                playerEpisode(pageUrl, anime.title, "")
             )
         }
         if (embeddedSeries != null) {
@@ -685,7 +707,7 @@ object PobreflixSource {
         val isSeriesPage = path.contains("/series/") || path.contains("/serie/")
         if (!isSeriesPage && playerSrc.isNotBlank()) {
             return emptyList<AnimesFhdSource.Version>() to listOf(
-                playerEpisode(pageUrl, anime.title, playerSrc)
+                playerEpisode(pageUrl, anime.title, "")
             )
         }
         // Tema atual (série): links de episódio nas seções .seasons.
@@ -730,7 +752,7 @@ object PobreflixSource {
         }
         if (playerSrc.isNotBlank()) {
             return emptyList<AnimesFhdSource.Version>() to listOf(
-                playerEpisode(pageUrl, anime.title, playerSrc)
+                playerEpisode(pageUrl, anime.title, "")
             )
         }
         throw AnimesFhdSource.SourceException(
@@ -853,19 +875,46 @@ object PobreflixSource {
             )
         }
         val playerSrc = doc.selectFirst(".player[data-src]")?.attr("data-src")?.trim().orEmpty()
+        // O player legado (RedeFlixApi) está fora do ar há um tempo e cada
+        // espelho gastava até 15 s em timeout. Tenta primeiro o painel do
+        // StartFlix pelo título; o caminho antigo continua como reserva.
+        val path = runCatching { URL(episodeUrl).path }.getOrDefault(episodeUrl)
+        val isSeries = path.contains("/series/") || path.contains("/serie/") ||
+            playerSrc.contains("/serie/", ignoreCase = true) ||
+            embedded(doc, "initialSeriesData") != null ||
+            embedded(doc, "initialEpisodeData") != null
+        val seasonEp = seasonEpisodeOf(playerSrc, episodeUrl)
+        val title = pobretitle(doc)
+        if (title.isNotBlank()) {
+            try {
+                val viaStartFlix = StartFlixSource.streamOptionsByTitle(
+                    title = title,
+                    isSeries = isSeries,
+                    season = seasonEp?.first,
+                    episode = seasonEp?.second,
+                    sourceId = name,
+                )
+                if (viaStartFlix.isNotEmpty()) return viaStartFlix
+            } catch (e: Exception) {
+                if (e is InterruptedException) throw e
+                DebugLog.w("Source", "pobreflix_fallback_failed title='$title' err=${e.javaClass.simpleName}")
+            }
+        }
         if (playerSrc.isNotBlank()) {
             try {
                 return resolveRedeflix(playerSrc)
             } catch (e: Exception) {
                 if (e is InterruptedException) throw e
-                return listOf(
-                    StreamOption(
-                        sourceId = name, sourceLabel = "Player web (abrir no navegador)",
-                        mediaKind = "webpage", url = playerSrc, referer = "$host/",
-                        userAgent = MovieHttp.userAgent, isHls = false,
-                    )
-                )
             }
+        }
+        if (playerSrc.isNotBlank()) {
+            return listOf(
+                StreamOption(
+                    sourceId = name, sourceLabel = "Player web (abrir no navegador)",
+                    mediaKind = "webpage", url = playerSrc, referer = "$host/",
+                    userAgent = MovieHttp.userAgent, isHls = false,
+                )
+            )
         }
         if (embedded(doc, "initialSeriesData") != null) {
             throw AnimesFhdSource.SourceException("Pobreflix: escolha um episódio para assistir.")
@@ -873,6 +922,37 @@ object PobreflixSource {
         throw AnimesFhdSource.SourceException(
             "Pobreflix: esta página não lista servidores reproduzíveis."
         )
+    }
+
+    /** Título limpo da página do Pobreflix ("Assistir X Online" -> "X"). */
+    private fun pobretitle(doc: Document): String {
+        val raw = doc.selectFirst("h1.page-title, h1")?.text()?.trim().orEmpty()
+            .ifBlank { doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim().orEmpty() }
+            .ifBlank { doc.title().trim() }
+        return raw
+            .replace(Regex("""(?i)^assistir\s+"""), "")
+            .replace(Regex("""(?i)\s+online(?:\s+gr[áa]tis)?\s*$"""), "")
+            .replace(Regex("""(?i)\s+gr[áa]tis\s*$"""), "")
+            .trim()
+    }
+
+    private fun seasonEpisodeOf(playerSrc: String, pageUrl: String): Pair<Int, Int>? {
+        val sources = listOf(playerSrc, pageUrl)
+        val patterns = listOf(
+            Regex("""/serie/\d+/(\d+)/(\d+)""", RegexOption.IGNORE_CASE),
+            Regex("""(?i)(?:t|temporada)[-/ ]?(\d+).*?(?:ep|epis[óo]dio)[-/ ]?(\d+)"""),
+            Regex("""(?i)(\d+)x(\d+)"""),
+        )
+        for (src in sources) {
+            if (src.isBlank()) continue
+            for (re in patterns) {
+                val m = re.find(src) ?: continue
+                val s = m.groupValues[1].toIntOrNull() ?: continue
+                val e = m.groupValues[2].toIntOrNull() ?: continue
+                if (s > 0 && e > 0) return s to e
+            }
+        }
+        return null
     }
 
     private val redeflixTicketRe = Regex("""playbackResolveTicket\s*=\s*"([A-Za-z0-9._~-]+)"""")
@@ -1144,6 +1224,69 @@ object StartFlixSource {
             throw AnimesFhdSource.SourceException("StartFlix: nenhum player listado para este conteúdo.")
         }
         return PanelPlayers.resolve(players, name, ref)
+    }
+
+    /**
+     * Fallback usado por fontes cujo player próprio sumiu (ex.: RedeFlixApi
+     * do Pobreflix): procura o mesmo título no catálogo do StartFlix, chega
+     * ao painel e resolve os players de lá.
+     */
+    fun streamOptionsByTitle(
+        title: String,
+        isSeries: Boolean,
+        season: Int? = null,
+        episode: Int? = null,
+        sourceId: String = name,
+    ): List<StreamOption> {
+        val wanted = normalizeTitle(title)
+        if (wanted.isEmpty()) {
+            throw AnimesFhdSource.SourceException("StartFlix: título vazio para busca.")
+        }
+        val results = search(title).let { list ->
+            list.filter { (it.category == "Série") == isSeries }.ifEmpty { list }
+        }
+        val picked = results.firstOrNull { normalizeTitle(it.title) == wanted }
+            ?: results.firstOrNull {
+                val n = normalizeTitle(it.title)
+                n.contains(wanted) || wanted.contains(n)
+            }
+            ?: results.firstOrNull()
+            ?: throw AnimesFhdSource.SourceException("StartFlix: título não encontrado no catálogo.")
+
+        val panelEpisodeUrl: String
+        if (!isSeries) {
+            val (_, eps) = episodes(picked, Sources.defaultVersionKey(picked))
+            panelEpisodeUrl = eps.firstOrNull()?.effectiveUrl
+                ?: throw AnimesFhdSource.SourceException("StartFlix: painel sem player para o filme.")
+        } else {
+            val s = (season ?: 1).coerceAtLeast(1)
+            val e = (episode ?: 1).coerceAtLeast(1)
+            var found: String? = null
+            for (audio in listOf("Dublado", "Legendado", "")) {
+                try {
+                    val (_, eps) = episodes(picked, "sf:$s:$audio:${picked.effectiveUrl}")
+                    val ep = eps.firstOrNull { kotlin.math.abs(it.number - e) < 0.01 }
+                    if (ep != null) {
+                        found = ep.effectiveUrl
+                        break
+                    }
+                } catch (ex: Exception) {
+                    if (ex is InterruptedException) throw ex
+                }
+            }
+            panelEpisodeUrl = found
+                ?: throw AnimesFhdSource.SourceException("StartFlix: episódio não encontrado no painel.")
+        }
+        return streamOptions(panelEpisodeUrl).map { it.copy(sourceId = sourceId) }
+    }
+
+    private fun normalizeTitle(raw: String): String {
+        val decomposed = Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD)
+        return decomposed
+            .replace(Regex("""\p{M}+"""), "")
+            .replace(Regex("""[^a-z0-9]+"""), " ")
+            .trim()
+            .replace(Regex("""\s+"""), " ")
     }
 }
 
