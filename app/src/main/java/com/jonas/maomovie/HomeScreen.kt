@@ -14,16 +14,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jonas.maomovie.source.AnimesFhdSource
 import com.jonas.maomovie.source.PobreflixSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -53,6 +56,24 @@ import java.io.IOException
 
 private val MaouPurple = Color(0xFF9D4EDD)
 private val MaouDeepPurple = Color(0xFF7B2CBF)
+
+/**
+ * Estado da Home mantido acima da tela. Trocar de aba e voltar preserva
+ * resultados e posição de rolagem, sem refazer rede nem perder o scroll.
+ */
+@Stable
+class HomeScreenState {
+    var movies by mutableStateOf<List<AnimesFhdSource.AnimeItem>>(emptyList())
+    var series by mutableStateOf<List<AnimesFhdSource.AnimeItem>>(emptyList())
+    var loading by mutableStateOf(true)
+    var error by mutableStateOf<String?>(null)
+    var loadedOnce by mutableStateOf(false)
+    var initialFocusRequested by mutableStateOf(false)
+    val listState = LazyListState()
+}
+
+@Composable
+fun rememberHomeScreenState(): HomeScreenState = remember { HomeScreenState() }
 
 @Composable
 fun HomeSectionTitle(title: String) {
@@ -117,7 +138,9 @@ private fun FeaturedCard(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .focusRing(RoundedCornerShape(20.dp))
+            .clickable { onOpen(item) },
     ) {
         CoverImage(item.coverUrl, Modifier.fillMaxWidth().height(300.dp))
         Box(
@@ -125,15 +148,15 @@ private fun FeaturedCard(
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, Color(0xE6000000)),
-                        startY = 220f,
+                        listOf(Color.Transparent, Color(0xB3000000), Color(0xF2000000)),
+                        startY = 120f,
                     )
                 ),
         )
         Column(modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)) {
             Text(
                 "EM DESTAQUE",
-                color = MaouPurple,
+                color = Color(0xFFE0AAFF),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -169,12 +192,9 @@ private fun FeaturedCard(
             Text(
                 if (isTv) "Pressione OK em Assistir ou abra os detalhes e outras fontes"
                 else "Toque para ver detalhes e outras fontes",
-                color = Color(0xFFD8CCEB),
+                color = Color(0xFFEDE4FF),
                 fontSize = 12.sp,
-                modifier = Modifier
-                    .focusRing(RoundedCornerShape(6.dp))
-                    .clickable { onOpen(item) }
-                    .padding(2.dp),
+                modifier = Modifier.padding(2.dp),
             )
         }
     }
@@ -195,21 +215,48 @@ private fun friendlyHomeError(e: Exception): String {
 }
 
 @Composable
+private fun HomeLoadingSkeleton() {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SkeletonBlock(
+            Modifier.fillMaxWidth().height(300.dp),
+            RoundedCornerShape(20.dp),
+        )
+        SkeletonBlock(Modifier.width(180.dp).height(22.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            repeat(3) {
+                SkeletonBlock(
+                    Modifier.width(118.dp).height(172.dp),
+                    RoundedCornerShape(14.dp),
+                )
+            }
+        }
+        SkeletonBlock(Modifier.width(160.dp).height(22.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            repeat(3) {
+                SkeletonBlock(
+                    Modifier.width(118.dp).height(172.dp),
+                    RoundedCornerShape(14.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun HomeScreen(
+    state: HomeScreenState = rememberHomeScreenState(),
     onOpenAnime: (AnimesFhdSource.AnimeItem) -> Unit,
     onPlayAnime: (AnimesFhdSource.AnimeItem) -> Unit = onOpenAnime,
 ) {
     val scope = rememberCoroutineScope()
-    var movies by remember { mutableStateOf<List<AnimesFhdSource.AnimeItem>>(emptyList()) }
-    var series by remember { mutableStateOf<List<AnimesFhdSource.AnimeItem>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var refreshTick by remember { mutableStateOf(0) }
 
     fun load() {
         scope.launch {
-            loading = true
-            error = null
+            state.loading = true
+            state.error = null
             try {
                 val (m, s) = withContext(Dispatchers.IO) {
                     coroutineScope {
@@ -230,38 +277,46 @@ fun HomeScreen(
                         awaitAll(dm, ds)
                     }
                 }
-                movies = m
-                series = s
+                state.movies = m
+                state.series = s
                 DebugLog.d("App", "home_load movies=${m.size} series=${s.size}")
                 if (m.isEmpty() && s.isEmpty()) {
-                    error = "Nenhum título respondeu agora. Tente de novo em instantes."
+                    state.error = "Nenhum título respondeu agora. Tente de novo em instantes."
                 }
+                state.loadedOnce = true
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 DebugLog.w("App", "home_load_failed error=${e.javaClass.simpleName}")
-                error = friendlyHomeError(e)
+                state.error = friendlyHomeError(e)
+                state.loadedOnce = true
             } finally {
-                loading = false
+                state.loading = false
             }
         }
     }
 
-    LaunchedEffect(refreshTick) { load() }
+    LaunchedEffect(Unit) {
+        if (!state.loadedOnce) load()
+    }
 
     val isTv = LocalIsTelevision.current
     val firstFocus = remember { FocusRequester() }
-    var initialFocusRequested by remember { mutableStateOf(false) }
+    val movies = state.movies
+    val series = state.series
+    val loading = state.loading
+    val error = state.error
     val featured = movies.firstOrNull()
     LaunchedEffect(isTv, featured?.effectiveUrl) {
-        if (isTv && featured != null && !initialFocusRequested) {
+        if (isTv && featured != null && !state.initialFocusRequested) {
             delay(250)
             runCatching { firstFocus.requestFocus() }
-            initialFocusRequested = true
+            state.initialFocusRequested = true
             DebugLog.d("Tv", "home_initial_focus requested=true")
         }
     }
 
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(state = state.listState, modifier = Modifier.fillMaxSize()) {
         item {
             Spacer(Modifier.height(12.dp))
             Text(
@@ -278,22 +333,34 @@ fun HomeScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             )
         }
-        if (loading && movies.isEmpty() && series.isEmpty()) {
+        if (loading && (movies.isNotEmpty() || series.isNotEmpty())) {
             item {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(40.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(color = MaouPurple)
-                }
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    color = MaouPurple,
+                    trackColor = Color.Transparent,
+                )
             }
         }
-        error?.let { msg ->
-            item {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(msg, color = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.height(8.dp))
-                    Button(onClick = { refreshTick++ }) { Text("Tentar de novo") }
+        val showSkeleton = loading && movies.isEmpty() && series.isEmpty()
+        if (showSkeleton) {
+            item { HomeLoadingSkeleton() }
+        }
+        if (!showSkeleton) {
+            error?.let { msg ->
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(16.dp),
+                    ) {
+                        Text(msg, color = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = { load() }) { Text("Tentar de novo") }
+                    }
                 }
             }
         }
@@ -317,7 +384,10 @@ fun HomeScreen(
                         .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    items(movies) { item -> PosterCard(item, onOpenAnime) }
+                    items(
+                        movies,
+                        key = { "${it.sourceId}|${it.effectiveUrl}" },
+                    ) { item -> PosterCard(item, onOpenAnime) }
                 }
             }
         }
@@ -330,7 +400,10 @@ fun HomeScreen(
                         .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    items(series) { item -> PosterCard(item, onOpenAnime) }
+                    items(
+                        series,
+                        key = { "${it.sourceId}|${it.effectiveUrl}" },
+                    ) { item -> PosterCard(item, onOpenAnime) }
                 }
             }
         }

@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.1.3 — 2027-01-01
+
+- **Fluidez e estados de tela**: Home, Busca e player ganharam skeletons com
+  pulso leve (`rememberInfiniteTransition` + `graphicsLayer`), estados de
+  carregamento/vazio/erro mais claros e erro de rede amigável.
+- **Listas e foco**: chaves estáveis (`sourceId|effectiveUrl`) em resultados,
+  episódios, favoritos, histórico e fontes; foco inicial previsível na Home e
+  `focusRing` visível em cards, chips, botões e controles do player; barra
+  inferior com semântica de abas (`Role.Tab`) e altura mínima de 80dp por item
+  para resistir ao `font_scale`.
+- **Menos trabalho na thread principal**: leitura de cache/backups e cálculo de
+  `cacheBytes` movidos para `Dispatchers.IO`; buscas e carregamento de episódios
+  cancelam jobs antigos para evitar respostas fora de ordem.
+- **Player e capas**: chip de "próximo episódio" calculado por `derivedStateOf`,
+  `subtitleView` só reatribuído quando muda e guarda contra reattache do mesmo
+  player; `CoverImage` não exibe mais o placeholder `"?"` durante o carregamento.
+- **Cursor virtual removido**: removidos o toggle de Configurações, o overlay
+  `TvCursor.kt`, a persistência `virtual_cursor_enabled` (com limpeza da chave
+  legada) e a documentação associada. `focusRing` e a navegação padrão por
+  toque/D-pad/TV continuam intactos.
+- **Preservados**: `AbyssSource.kt` (`abyss://`), fallback Pobreflix → StartFlix,
+  parser `rf-data` do RedeFlix e cache `v3` sem salvar `webpage`.
+- **Validado no aparelho real** (SM-A256E via ADB): Home, Busca, Detalhes,
+  seletor de fontes, reprodução no player interno, retorno de telas e
+  Configurações sem `FATAL EXCEPTION`.
+
 ## 1.1.2 — 2026-12-31
 
 - **Pobreflix / RedeFlix (rf-data)**: o player atual passou a embutir os

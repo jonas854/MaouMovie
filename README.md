@@ -115,7 +115,7 @@ app/src/main/java/com/jonas/maomovie/
 ├── MainActivity.kt          # telas principais (buscar, detalhe, favoritos, mais)
 ├── HomeScreen.kt            # home de filmes/séries recentes
 ├── EmbeddedPlayerScreen.kt  # player Media3 embutido e legendas
-├── TvSupport.kt / TvCursor.kt
+├── TvSupport.kt
 ├── UrlPolicy.kt / UpdateChecker.kt
 ├── CacheStore.kt / MaouDatabase.kt / Store.kt
 └── source/

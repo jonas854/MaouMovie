@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +47,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -97,6 +97,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -290,16 +291,18 @@ fun MaouMovieApp() {
         mutableStateOf(prefs.getBoolean("auto_play_next_episode", false))
     }
     val isTv = remember(context) { isTelevisionDevice(context) }
-    var virtualCursorEnabled by remember {
-        mutableStateOf(prefs.getBoolean("virtual_cursor_enabled", false))
-    }
     var disclaimerAccepted by remember {
         mutableStateOf(prefs.getBoolean("disclaimer_accepted", false))
     }
     var showDisclaimerAbout by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var confirmClearCache by remember { mutableStateOf(false) }
-    var cacheBytes by remember { mutableStateOf(CacheStore.sizeBytes(context)) }
+    // Leitura de disco (listar arquivos do cache) fora da thread principal.
+    var cacheBytes by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        cacheBytes = withContext(Dispatchers.IO) { CacheStore.sizeBytes(context) }
+    }
+    val homeState = rememberHomeScreenState()
     val installedVersion = remember { UpdateChecker.installedVersionName(context) }
     var availableUpdate by remember {
         mutableStateOf(UpdateChecker.loadCachedAvailableUpdate(context))
@@ -310,9 +313,10 @@ fun MaouMovieApp() {
     var downloadingUpdate by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        prefs.edit().remove("virtual_cursor_enabled").apply()
         DebugLog.i(
             "App",
-            "app_start version=$installedVersion isTv=$isTv cursor=$virtualCursorEnabled " +
+            "app_start version=$installedVersion isTv=$isTv " +
                 "disclaimerAccepted=$disclaimerAccepted",
         )
     }
@@ -613,14 +617,16 @@ fun MaouMovieApp() {
 
     fun invalidateCachedOption(option: StreamOption) {
         val target = playTarget ?: return
-        CacheStore.invalidateStreamOption(
-            context,
-            target.sourceId,
-            target.animeUrl,
-            target.episodeUrl,
-            target.versionKey,
-            option,
-        )
+        scope.launch(Dispatchers.IO) {
+            CacheStore.invalidateStreamOption(
+                context,
+                target.sourceId,
+                target.animeUrl,
+                target.episodeUrl,
+                target.versionKey,
+                option,
+            )
+        }
     }
 
     fun chooseOption(option: StreamOption, useExternal: Boolean = false) {
@@ -806,12 +812,7 @@ fun MaouMovieApp() {
       CompositionLocalProvider(LocalIsTelevision provides isTv) {
         // O Scaffold fica sempre composto e o player entra como overlay por cima:
         // sair do player não descarta o estado da tela de baixo (busca/detalhes).
-        // Em TV, TvCursorHost intercepta o D-pad somente quando o cursor virtual
-        // está ligado e fora do player; o padding extra evita overscan.
-        TvCursorHost(
-            enabled = isTv && virtualCursorEnabled && activePlayback == null,
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        // Em TV, o padding extra evita overscan.
         Box(
             modifier = if (isTv && activePlayback == null) {
                 Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 10.dp)
@@ -821,7 +822,8 @@ fun MaouMovieApp() {
         ) {
         Scaffold(
             topBar = {
-                if (!(selected == Tab.BUSCAR && searchAnimeOpen)) {
+                // A Home já tem o próprio título; barra superior só nas demais abas.
+                if (selected != Tab.INICIO && !(selected == Tab.BUSCAR && searchAnimeOpen)) {
                     Surface(color = MaterialTheme.colorScheme.surface) {
                         Row(
                             modifier = Modifier
@@ -841,11 +843,10 @@ fun MaouMovieApp() {
                     tonalElevation = 3.dp,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
                 ) {
-                    // Altura de barra de navegação do Material: tem de caber
-                    // ícone (20sp) + rótulo (11sp) com padding vertical — em
-                    // 58dp o rótulo era cortado embaixo (pior com fontScale
-                    // 1.2 do LG); 80dp dá folga e segue o padrão Material 3.
-                    Row(modifier = Modifier.fillMaxWidth().height(80.dp)) {
+                    // Altura mínima 80dp (não fixa): ícone + rótulo cabem sem
+                    // corte mesmo com font_scale maior. minHeight preserva o
+                    // padrão Material 3 e cresce se o texto precisar.
+                    Row(modifier = Modifier.fillMaxWidth()) {
                         Tab.entries.forEach { tab ->
                             val tabSelected = selected == tab
                             val tabColor = if (tabSelected) {
@@ -856,17 +857,21 @@ fun MaouMovieApp() {
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxSize()
+                                    .heightIn(min = 80.dp)
                                     .focusRing(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        DebugLog.d("Tv", "tab_select tab=${tab.name}")
-                                        selected = tab
-                                        if (tab != Tab.BUSCAR) {
-                                            searchAnimeOpen = false
-                                            pendingAnime = null
-                                            animeOriginTab = Tab.BUSCAR
-                                        }
-                                    }
+                                    .selectable(
+                                        selected = tabSelected,
+                                        role = Role.Tab,
+                                        onClick = {
+                                            DebugLog.d("Tv", "tab_select tab=${tab.name}")
+                                            selected = tab
+                                            if (tab != Tab.BUSCAR) {
+                                                searchAnimeOpen = false
+                                                pendingAnime = null
+                                                animeOriginTab = Tab.BUSCAR
+                                            }
+                                        },
+                                    )
                                     .padding(vertical = 8.dp, horizontal = 4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
@@ -929,13 +934,18 @@ fun MaouMovieApp() {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (selected) {
                     Tab.INICIO -> HomeScreen(
+                        state = homeState,
                         onOpenAnime = { openHomeAnime(it) },
                         onPlayAnime = { playHomeAnime(it) },
                     )
                     Tab.MAIS -> MaisScreen(
                         onOpenSettings = {
-                            cacheBytes = CacheStore.sizeBytes(context)
                             showSettings = true
+                            scope.launch {
+                                cacheBytes = withContext(Dispatchers.IO) {
+                                    CacheStore.sizeBytes(context)
+                                }
+                            }
                         },
                         watching = watching,
                         favorites = favorites,
@@ -1068,38 +1078,6 @@ fun MaouMovieApp() {
                                     checkedTrackColor = MaterialTheme.colorScheme.primary,
                                 ),
                             )
-                        }
-                        if (isTv) {
-                            Spacer(Modifier.height(14.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Cursor virtual (TV)", fontWeight = FontWeight.Bold)
-                                    Text(
-                                        "Use o D-pad para mover o ponteiro e OK para clicar. " +
-                                            "Desligado, o D-pad navega normalmente pelos itens.",
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Switch(
-                                    checked = virtualCursorEnabled,
-                                    onCheckedChange = { enabled ->
-                                        virtualCursorEnabled = enabled
-                                        prefs.edit()
-                                            .putBoolean("virtual_cursor_enabled", enabled)
-                                            .apply()
-                                        DebugLog.i("Tv", "virtual_cursor enabled=$enabled")
-                                    },
-                                    modifier = Modifier.focusRing(RoundedCornerShape(12.dp)),
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                    ),
-                                )
-                            }
                         }
                         Spacer(Modifier.height(14.dp))
                         Text("Aviso legal", fontWeight = FontWeight.Bold)
@@ -1251,10 +1229,12 @@ fun MaouMovieApp() {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        CacheStore.clear(context)
+                        confirmClearCache = false
                         CoverCache.clear()
                         cacheBytes = 0L
-                        confirmClearCache = false
+                        scope.launch(Dispatchers.IO) {
+                            CacheStore.clear(context)
+                        }
                     }) { Text("Limpar") }
                 },
                 dismissButton = {
@@ -1343,7 +1323,6 @@ fun MaouMovieApp() {
                 },
             )
         }
-        }
       }
     }
 }
@@ -1387,9 +1366,13 @@ fun StreamPickerSheet(
                 options.isEmpty() -> Text("Nenhuma fonte disponível para este episódio agora.")
                 else -> {
                     LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-            itemsIndexed(options, key = { index, opt -> "${opt.key}|${opt.url}|$index" }) { _, opt ->
+                            itemsIndexed(
+                                options,
+                                key = { _, opt -> "${opt.sourceId}|${opt.key}|${opt.url}" },
+                            ) { _, opt ->
                             Card(
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                                    .focusRing(RoundedCornerShape(12.dp))
                                     .clickable { onChoose(opt) },
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
@@ -1432,7 +1415,7 @@ fun StreamPickerSheet(
                                         TextButton(
                                             onClick = { onChooseExternal(opt) },
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                            modifier = Modifier.height(28.dp),
+                                            modifier = Modifier.heightIn(min = 32.dp),
                                         ) {
                                             Text(
                                                 "Abrir em player externo",
@@ -1599,6 +1582,8 @@ fun ContinueWatchingScreen(
                         sourceId = sourceId,
                     ),
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: AnimesFhdSource.SourceException) {
                 msg = e.message
             } catch (e: Exception) {
@@ -1624,7 +1609,10 @@ fun ContinueWatchingScreen(
             return@Column
         }
         LazyColumn(modifier = Modifier.padding(top = 10.dp)) {
-            itemsIndexed(watching, key = { index, w -> "${w.source}|${w.animeUrl}|$index" }) { _, w ->
+            itemsIndexed(
+                watching,
+                key = { _, w -> "${w.source}|${w.animeUrl}|${w.episodeUrl}" },
+            ) { _, w ->
                 val busy = busyUrl == w.episodeUrl
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -1760,9 +1748,13 @@ fun FavoritesScreen(
             return@Column
         }
         LazyColumn(modifier = Modifier.padding(top = 12.dp)) {
-            itemsIndexed(favorites, key = { index, fav -> "${fav.source}|${fav.animeUrl}|$index" }) { _, fav ->
+            itemsIndexed(
+                favorites,
+                key = { _, fav -> "${fav.source}|${fav.animeUrl}" },
+            ) { _, fav ->
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        .focusRing(RoundedCornerShape(12.dp))
                         .clickable { onOpen(fav) },
                 ) {
                         Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1805,12 +1797,16 @@ fun BackupsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var files by remember { mutableStateOf(Store.listInternalBackups(context)) }
+    var files by remember { mutableStateOf<List<File>>(emptyList()) }
     var msg by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<PendingRestore?>(null) }
     var pendingDelete by remember { mutableStateOf<File?>(null) }
     var countsByPath by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    LaunchedEffect(Unit) {
+        files = withContext(Dispatchers.IO) { Store.listInternalBackups(context) }
+    }
 
     // Contagens dos arquivos lidas fora da composição (nada de IO na thread de UI).
     LaunchedEffect(files) {
@@ -1830,10 +1826,6 @@ fun BackupsScreen(
         favorites = favorites,
         watching = watching,
     )
-
-    fun refreshFiles() {
-        files = Store.listInternalBackups(context)
-    }
 
     // SAF: salvar em arquivo escolhido pelo usuário.
     val createDoc = rememberLauncherForActivityResult(
@@ -1908,9 +1900,19 @@ fun BackupsScreen(
         Button(
             onClick = {
                 error = null
-                val file = Store.writeInternalBackup(context, currentData())
-                refreshFiles()
-                msg = "Backup criado: ${file.name} (${favorites.size} favoritos, ${watching.size} em andamento)."
+                scope.launch {
+                    try {
+                        val file = withContext(Dispatchers.IO) {
+                            Store.writeInternalBackup(context, currentData())
+                        }
+                        files = withContext(Dispatchers.IO) {
+                            Store.listInternalBackups(context)
+                        }
+                        msg = "Backup criado: ${file.name} (${favorites.size} favoritos, ${watching.size} em andamento)."
+                    } catch (e: Exception) {
+                        error = "Não consegui criar o backup: ${e.message ?: "tente de novo"}"
+                    }
+                }
             },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Criar backup agora") }
@@ -1984,11 +1986,15 @@ fun BackupsScreen(
             text = { Text("${f.name} será apagado deste aparelho. Essa ação não pode ser desfeita.") },
             confirmButton = {
                 TextButton(onClick = {
-                    runCatching { f.delete() }
-                    refreshFiles()
-                    msg = "Backup excluído: ${f.name}"
-                    error = null
-                    pendingDelete = null
+                    scope.launch {
+                        withContext(Dispatchers.IO) { runCatching { f.delete() } }
+                        files = withContext(Dispatchers.IO) {
+                            Store.listInternalBackups(context)
+                        }
+                        msg = "Backup excluído: ${f.name}"
+                        error = null
+                        pendingDelete = null
+                    }
                 }) { Text("Excluir") }
             },
             dismissButton = {
@@ -2059,8 +2065,13 @@ fun SearchScreen(
     var batchTarget by remember { mutableStateOf<EpisodeMarkTarget?>(null) }
     var batchRefs by remember { mutableStateOf<List<EpisodeRef>>(emptyList()) }
     var synopsisExpanded by remember { mutableStateOf(false) }
+    var searchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var episodesJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var episodesSeq by remember { mutableStateOf(0L) }
 
     fun doSearch(q: String, sourceOverride: String? = null) {
+        // Nova busca cancela a anterior: resposta antiga não sobrescreve a atual.
+        searchJob?.cancel()
         loading = true
         error = null
         playMsg = null
@@ -2077,17 +2088,19 @@ fun SearchScreen(
         } else {
             listOf(effectiveSource)
         }
-        scope.launch {
+        searchJob = scope.launch {
             val jobs = targets.map { src ->
                 async(Dispatchers.IO) {
                     val found = withTimeoutOrNull(25_000) {
-                        runCatching { Sources.search(src, q) }
+                        try {
+                            Result.success(Sources.search(src, q))
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Result.failure<List<AnimesFhdSource.AnimeItem>>(e)
+                        }
                     }
-                    val result: Result<List<AnimesFhdSource.AnimeItem>> = when {
-                        found == null -> Result.failure(Exception("demorou para responder (tempo esgotado)"))
-                        else -> found
-                    }
-                    src to result
+                    src to (found ?: Result.failure(Exception("demorou para responder (tempo esgotado)")))
                 }
             }
             val settled = jobs.awaitAll()
@@ -2122,6 +2135,8 @@ fun SearchScreen(
         versionKey: String,
         forceRefresh: Boolean = false,
     ) {
+        episodesJob?.cancel()
+        val seq = ++episodesSeq
         selectedAnime = anime
         selectedVersionKey = versionKey
         synopsisExpanded = false
@@ -2129,7 +2144,7 @@ fun SearchScreen(
         loading = forceRefresh
         error = null
         playMsg = null
-        scope.launch {
+        episodesJob = scope.launch {
             var hasDisplayedCache = false
             try {
                 val cachedMeta = withContext(Dispatchers.IO) {
@@ -2189,6 +2204,7 @@ fun SearchScreen(
                 val data = withContext(Dispatchers.IO) {
                     Sources.episodes(workingAnime, versionKey)
                 }
+                if (seq != episodesSeq) return@launch
                 selectedAnime = workingAnime
                 versions = data.first
                 episodes = data.second
@@ -2215,29 +2231,35 @@ fun SearchScreen(
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: AnimesFhdSource.SourceException) {
-                if (!hasDisplayedCache) {
+                if (seq == episodesSeq && !hasDisplayedCache) {
                     error = e.message
                     versions = emptyList()
                     episodes = emptyList()
                 }
             } catch (e: Exception) {
-                if (!hasDisplayedCache) {
+                if (seq == episodesSeq && !hasDisplayedCache) {
                     error = "Erro ao listar episódios: ${e.message ?: "tente de novo"}"
                     versions = emptyList()
                     episodes = emptyList()
                 }
             } finally {
-                loading = false
+                if (seq == episodesSeq) loading = false
             }
         }
     }
 
     fun closeAnimePage() {
+        episodesJob?.cancel()
+        episodesJob = null
+        episodesSeq++
         selectedAnime = null
         onAnimeOpenStateChanged(false)
         episodes = emptyList()
         versions = emptyList()
+        loading = false
         selectedVersionKey = null
         playMsg = null
         error = null
@@ -2449,10 +2471,30 @@ fun SearchScreen(
 
         if (anime == null) {
             if (loading) {
-                Spacer(Modifier.height(16.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator()
-                    Text(" Buscando na fonte…", Modifier.padding(start = 8.dp))
+                Spacer(Modifier.height(14.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    repeat(3) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(10.dp),
+                        ) {
+                            SkeletonBlock(
+                                modifier = Modifier.size(72.dp, 104.dp),
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                            Column(
+                                modifier = Modifier.padding(start = 12.dp).weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                SkeletonBlock(Modifier.fillMaxWidth(0.72f).height(18.dp))
+                                SkeletonBlock(Modifier.fillMaxWidth(0.45f).height(14.dp))
+                                SkeletonBlock(Modifier.width(70.dp).height(16.dp))
+                            }
+                        }
+                    }
                 }
             }
             error?.let {
@@ -2469,7 +2511,11 @@ fun SearchScreen(
             }
             if (searched && !loading && results.isEmpty() && error == null) {
                 Spacer(Modifier.height(12.dp))
-                Text("Nada encontrado para essa busca. Confira o nome ou tente outro termo.")
+                Text(
+                    "Nada encontrado para essa busca. Confira o nome ou tente outro termo.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 14.sp,
+                )
             }
             if (searched && results.isNotEmpty()) {
                 Text(
@@ -2480,10 +2526,14 @@ fun SearchScreen(
                 )
             }
             LazyColumn(modifier = Modifier.padding(top = 6.dp)) {
-                itemsIndexed(results, key = { index, item -> "${item.sourceId}|${item.effectiveUrl}|$index" }) { _, item ->
+                itemsIndexed(
+                    results,
+                    key = { _, item -> "${item.sourceId}|${item.effectiveUrl}" },
+                ) { _, item ->
                     val isFav = item.effectiveUrl in favoriteUrls
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp)
+                            .focusRing(RoundedCornerShape(16.dp))
                             .clickable { loadEpisodes(item, Sources.defaultVersionKey(item)) },
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
@@ -2657,7 +2707,7 @@ fun SearchScreen(
                                 },
                                 shape = RoundedCornerShape(50),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                                modifier = Modifier.padding(top = 6.dp).height(36.dp),
+                                modifier = Modifier.padding(top = 6.dp).heightIn(min = 36.dp),
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                             ) {
                                 Text(
@@ -2740,7 +2790,10 @@ fun SearchScreen(
                         )
                     }
                 }
-                itemsIndexed(episodes, key = { index, ep -> "${ep.effectiveUrl}|$index" }) { _, ep ->
+                itemsIndexed(
+                    episodes,
+                    key = { _, ep -> "${ep.effectiveUrl}|${ep.number}" },
+                ) { _, ep ->
                     val episodeSource = ep.sourceId.ifBlank { anime.sourceId }
                     val episodeAnimeUrl = ep.animeUrl.ifBlank { anime.effectiveUrl }
                     val animeKey = normalizeAnimeKey(episodeAnimeUrl)
@@ -2780,6 +2833,7 @@ fun SearchScreen(
                     }
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                            .focusRing(RoundedCornerShape(14.dp))
                             .clickable { playEpisode(ep) },
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
@@ -2860,7 +2914,7 @@ fun SearchScreen(
                                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                                             modifier = Modifier
                                                 .align(Alignment.CenterVertically)
-                                                .height(28.dp),
+                                                .heightIn(min = 32.dp),
                                         ) {
                                             Text(
                                                 if (isWatched || hasProgress) "↶ Desmarcar" else "✓ Marcar assistido",
@@ -2880,7 +2934,7 @@ fun SearchScreen(
                                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                                                 modifier = Modifier
                                                     .align(Alignment.CenterVertically)
-                                                    .height(28.dp),
+                                                    .heightIn(min = 32.dp),
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                             ) {
                                                 Text(

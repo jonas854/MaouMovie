@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -64,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -706,11 +708,16 @@ fun EmbeddedPlayerScreen(
         onClose()
     }
 
-    val remainingMs = if (durationMs > 0L) durationMs - currentPosMs else Long.MAX_VALUE
-    val showNext3sChip = playback.nextEpisode != null &&
-        !nextChipDismissed &&
-        durationMs > 0L &&
-        remainingMs in 0..3_000L
+    // derivedStateOf isola a checagem de "últimos 3s" do tick de 500 ms: a tela
+    // inteira só recompõe quando o boolean muda, não a cada atualização de posição.
+    val showNext3sChip by remember(playback.nextEpisode) {
+        derivedStateOf {
+            playback.nextEpisode != null &&
+                !nextChipDismissed &&
+                durationMs > 0L &&
+                (durationMs - currentPosMs) in 0..3_000L
+        }
+    }
     val subtitleOverlayActive = subtitleLines.isNotEmpty()
     val subtitleBottomPadding by animateDpAsState(
         targetValue = if (controlsVisible) 112.dp else 24.dp,
@@ -741,7 +748,7 @@ fun EmbeddedPlayerScreen(
                 }
             },
             update = { view ->
-                view.player = exoPlayer
+                if (view.player !== exoPlayer) view.player = exoPlayer
                 view.subtitleView?.visibility =
                     if (subtitleOverlayActive) View.INVISIBLE else View.VISIBLE
             },
@@ -972,7 +979,7 @@ fun EmbeddedPlayerScreen(
                         border = BorderStroke(1.dp, PlayerPurple.copy(alpha = 0.8f)),
                         shape = RoundedCornerShape(50),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier.height(32.dp),
+                        modifier = Modifier.heightIn(min = 32.dp),
                     ) {
                         Text(
                             "Externo",
@@ -1081,6 +1088,7 @@ fun EmbeddedPlayerScreen(
                             .align(Alignment.BottomEnd)
                             .padding(end = 16.dp, bottom = 100.dp)
                             .clip(RoundedCornerShape(50))
+                            .focusRing(RoundedCornerShape(50))
                             .clickable {
                                 val safeDur = readSafeDuration().takeIf { it > 0L } ?: durationMs
                                 val from = readSafePosition()
@@ -1168,7 +1176,7 @@ fun EmbeddedPlayerScreen(
                                 border = BorderStroke(1.dp, PlayerPurple),
                                 shape = RoundedCornerShape(50),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                modifier = Modifier.height(34.dp),
+                                modifier = Modifier.heightIn(min = 34.dp),
                             ) {
                                 Icon(
                                     PlayerSkipNextVector,
@@ -1352,6 +1360,7 @@ fun EmbeddedPlayerScreen(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
+                        .focusRing(RoundedCornerShape(50))
                         .clickable {
                             flushProgress(isEnded = false)
                             playback.nextEpisode?.let { latestOnNext(it) }
@@ -1375,7 +1384,7 @@ fun EmbeddedPlayerScreen(
                     )
                     IconButton(
                         onClick = { nextChipDismissed = true },
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(32.dp),
                     ) {
                         Icon(
                             Icons.Rounded.Close,

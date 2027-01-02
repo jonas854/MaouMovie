@@ -58,14 +58,13 @@ Eventos úteis para correlacionar com o que aparece na tela:
 | `blocked_media host=...` / `error code=...` | URL bloqueada pela política ou erro do player |
 | `check_ok` / `download_ok` / `install_session_committed` | Atualização verificada/baixada/instalada |
 | `parse_ok` / `parse_rejected` | Importação de backup |
-| `tap x=... y=...` | Clique injetado pelo cursor virtual |
 
 Observações:
 - URLs completas, tokens e dados pessoais não são registrados; os logs usam
   apenas o host (`host=...`).
 - Flags persistidas ficam em `SharedPreferences` `maomovie_prefs`
-  (`disclaimer_accepted`, `virtual_cursor_enabled`, `theme_mode`,
-  `auto_play_next_episode`); atualizações em `loroi_updates`.
+  (`disclaimer_accepted`, `theme_mode`, `auto_play_next_episode`);
+  atualizações em `loroi_updates`.
 
 ## 3. Checklist rápido de regressão (TV física)
 
@@ -82,18 +81,6 @@ Observações:
       o estado da tela de baixo (busca/detalhe).
 - [ ] Overscan: barras superior/inferior e laterais não cortam texto/botões em
       TVs 720p/1080p (padding extra de 20dp/10dp aplicado fora do player).
-
-### Cursor virtual
-- [ ] Em Configurações, o switch **Cursor virtual (TV)** aparece só em TV e
-      persiste após reiniciar o app.
-- [ ] Com cursor **ligado**: setas movem o ponteiro, OK injeta toque no item
-      sob o ponteiro; segurar OK não dispara múltiplos cliques em sequência
-      descontrolada; o ponteiro não sai da tela.
-- [ ] Com cursor **ligado**, o ponteiro não bloqueia rolagem por toque (quando
-      houver touch) e não há loop de eventos/toques repetidos.
-- [ ] Com cursor **desligado**: nenhuma tecla é consumida pelo overlay e o
-      D-pad volta a navegar/rolar normalmente.
-- [ ] O cursor não aparece nem intercepta D-pad durante a reprodução.
 
 ### Troca de fonte e reprodução
 - [ ] Buscar e abrir um título em cada fonte disponível (Pobreflix, StartFlix,
@@ -150,14 +137,10 @@ Observações:
    MIME reconhecido pela extensão; `.srt` sem cabeçalho, ASS embutido e faixas
    bitmap podem cair no fallback nativo ou não renderizar. Conferir os logs
    `subtitle_attach`/`subtitle_style`.
-4. **Cursor virtual vs. foco nativo**: o cursor injeta eventos de toque no
-   `decorView`; em telas Compose muito específicas (bottom sheets, diálogos,
-   listas com scroll) validar que o toque atinge o item correto e que desligar
-   o cursor restaura 100% da navegação D-pad.
-5. **Deteção de TV**: boxes/TVs sem `leanback` declarado ou com touchscreen
+4. **Deteção de TV**: boxes/TVs sem `leanback` declarado ou com touchscreen
    emulada podem não ser detectados como TV; conferir `tv_detect` no logcat.
-6. **Instalação de atualização**: `PackageInstaller` exige permissão
+5. **Instalação de atualização**: `PackageInstaller` exige permissão
    `REQUEST_INSTALL_PACKAGES` e confirmação do usuário; em algumas ROMs de TV
    o instalador pode não abrir ou exigir "fontes desconhecidas" manualmente.
-7. **Rede/cleartext**: o app bloqueia HTTP (`usesCleartextTraffic=false` e
+6. **Rede/cleartext**: o app bloqueia HTTP (`usesCleartextTraffic=false` e
    `UrlPolicy`). Qualquer fonte que só responda em HTTP falhará por design.
